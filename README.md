@@ -1,36 +1,147 @@
-# Mortgage Calculator
+# AI Support Platform Monorepo
 
-A responsive mortgage calculator built as a static web app with accessible form controls, reusable calculation logic, and automated tests based on the supplied sample scenarios.
+This repository now contains a production-style full-stack AI customer support platform built alongside the original mortgage calculator files.
 
-## Features
+## Project structure
 
-- Responsive single-page interface for desktop and mobile
-- Repayment, adjustable-rate estimate, and interest-only modes
-- Loan-to-value, deposit ratio, payoff timing, and first-year amortization view
-- Sample scenarios derived from `mortgage_calculator_sample_data.xlsx`
-- Zero-dependency local development and Node-based test coverage
-
-## Run locally
-
-1. Install nothing extra: Node.js 22 is enough.
-2. Start the local server:
-
-```bash
-npm start
+```text
+backend/   FastAPI, SQLAlchemy, Alembic, Celery, OpenAI, Qdrant integration
+frontend/  Next.js App Router, TypeScript, Tailwind, shadcn-style UI components
+docker-compose.yml
 ```
 
-3. Open `http://localhost:3000`.
+## Phase 1: Backend scaffolding, database, auth
 
-## Test
+Built:
+
+- FastAPI app with modular structure under `app/api`, `app/core`, `app/models`, `app/schemas`, `app/services`, `app/workers`
+- SQLAlchemy 2.0 async models for users, organizations, documents, chunks, conversations, messages, feedback, tickets, audit logs
+- JWT authentication with role-aware access control
+- Alembic configuration and initial migration
+
+Run:
 
 ```bash
-npm test
+cd backend
+cp .env.example .env
+pip install .
+alembic upgrade head
+uvicorn app.main:app --reload
 ```
-Set the startup command to `npm start` and ensure the `PORT` app setting is available.
 
-## Testing checklist
+## Phase 2: Document upload and ingestion pipeline
 
-- Functional: verify monthly payment, total interest, and payoff timing for each sample scenario
-- Usability: test mobile layout, keyboard navigation, focus states, and error messaging
-- Performance: confirm fast first render and no blocking dependencies
-- Regression: run `npm test` before each deployment
+Built:
+
+- Upload endpoint for PDF, DOCX, TXT, Markdown, and HTML
+- Local file storage service
+- Text extraction, chunking with overlap, metadata generation
+- Celery ingestion worker
+- Embedding abstraction and Qdrant vector upserts
+
+Run:
+
+```bash
+cd backend
+celery -A app.workers.celery_app.celery_app worker --loglevel=info
+```
+
+## Phase 3: Retrieval and AI chat
+
+Built:
+
+- Retrieval service over Qdrant
+- OpenAI Responses API integration for grounded answer generation
+- Citation mapping from retrieved chunks
+- Conversation and message persistence
+- Confidence heuristic for low-confidence handling
+
+Run:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/chat/query \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"How do I download invoices?"}'
+```
+
+## Phase 4: Ticket escalation workflow
+
+Built:
+
+- Automatic escalation when confidence is very low
+- Clarifying-question prompt when retrieval is weak
+- Ticket create, list, and update APIs
+- Analytics overview and audit logging hooks
+
+Run:
+
+```bash
+cd backend
+python scripts/seed.py
+```
+
+## Phase 5: Frontend pages and dashboard
+
+Built:
+
+- Next.js App Router app with responsive dashboard shell
+- Login and registration pages
+- Chat page with citations panel
+- Admin pages for documents, conversations, tickets, and analytics
+- Shared UI primitives in a shadcn-style component layout
+
+Run:
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+## Phase 6: Tests, Docker, CI, polish
+
+Built:
+
+- Pytest coverage for auth, upload, retrieval heuristic, and chat flow
+- Dockerfiles for backend, worker, and frontend
+- Docker Compose stack with PostgreSQL, Redis, and Qdrant
+- GitHub Actions CI for backend checks and frontend build
+- Example environment files and seed data
+
+Run everything locally:
+
+```bash
+docker compose up --build
+```
+
+In another terminal:
+
+```bash
+docker compose exec backend alembic upgrade head
+docker compose exec backend python scripts/seed.py
+```
+
+## Key backend endpoints
+
+- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/documents/upload`
+- `GET /api/v1/documents`
+- `POST /api/v1/documents/{id}/reindex`
+- `DELETE /api/v1/documents/{id}`
+- `POST /api/v1/chat/query`
+- `GET /api/v1/conversations`
+- `GET /api/v1/conversations/{id}`
+- `POST /api/v1/feedback`
+- `POST /api/v1/tickets`
+- `GET /api/v1/tickets`
+- `PATCH /api/v1/tickets/{id}`
+- `GET /api/v1/analytics/overview`
+
+## Notes
+
+- The embedding provider and LLM provider are intentionally isolated behind service classes so they can be swapped later.
+- Reranking is currently structured as a hook inside retrieval flow; you can plug in a dedicated reranker or LangGraph orchestration next.
+- Streaming UI can be added by extending the chat endpoint to SSE or chunked transfer once you want token-by-token rendering.
